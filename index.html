@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Permeabilidade — cálculo K em cm/s</title>
+<style>
+  :root{font-family:system-ui,Roboto,Segoe UI,Arial;color:#0f172a}
+  body{margin:0;padding:16px;background:#f6f9fc}
+  .wrap{max-width:920px;margin:0 auto}
+  .card{background:#fff;padding:14px;border-radius:12px;box-shadow:0 8px 20px rgba(8,15,30,0.06);margin-bottom:12px}
+  h1{font-size:1.05rem;margin:0 0 8px}
+  label{display:block;margin-top:8px;font-size:0.9rem}
+  input{width:100%;padding:10px;border-radius:8px;border:1px solid #e6eef6;font-size:0.95rem}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btn{padding:10px 12px;border-radius:10px;border:0;background:#0ea5a4;color:white;font-weight:600}
+  .btn.secondary{background:transparent;color:#0f172a;border:1px solid #e6eef6}
+  .small{font-size:0.85rem;color:#475569}
+  .list{max-height:300px;overflow:auto;margin-top:8px}
+  .item{display:flex;justify-content:space-between;align-items:center;padding:8px;border-bottom:1px solid #f0f6fa}
+  @media(max-width:560px){.row{grid-template-columns:1fr}}
+  code{background:#f1f7f9;padding:2px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <h1>Calculadora de Permeabilidade (K em <code>cm/s</code>)</h1>
+    <div class="small">Fórmula usada: <code>K = r²·Δh / (R²·Δt)</code>.  
+    R pode ser calculado automaticamente como <code>R = 0.732 · h</code> ou informado manualmente.</div>
+  </div>
+
+  <div class="card">
+    <strong>Registrar novo ensaio</strong>
+
+    <label>Nome do ponto (identificação)
+      <input id="name" placeholder="Ex: SP-01" />
+    </label>
+
+    <div class="row">
+      <label>Profundidade (m)
+        <input id="depth" type="number" step="0.01" placeholder="Ex: 0.5" />
+      </label>
+      <label>Raio do poço r (cm)
+        <input id="r" type="number" step="any" placeholder="Ex: 3.81" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label>Altura inicial h (cm)
+        <input id="h" type="number" step="any" placeholder="Ex: 50" />
+      </label>
+      <label>R (cm) — deixe vazio para calcular R=0.732·h
+        <input id="R" type="number" step="any" placeholder="Ex: 36.6" />
+      </label>
+    </div>
+
+    <div class="row">
+      <label>Δh (variação NA) (cm)
+        <input id="dh" type="number" step="any" placeholder="Ex: 0.9" />
+      </label>
+      <label>Δt (tempo de teste) (s)
+        <input id="dt" type="number" step="any" placeholder="Ex: 1800" />
+      </label>
+    </div>
+
+    <label>Data / Hora do registro
+      <input id="date" type="datetime-local" />
+    </label>
+
+    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+      <button id="calcSave" class="btn">Calcular e Salvar</button>
+      <button id="calcOnly" class="btn secondary">Calcular (apenas)</button>
+      <button id="clearForm" class="btn secondary">Limpar</button>
+    </div>
+
+    <div id="result" style="margin-top:12px"></div>
+    <div class="small" style="margin-top:8px">Os registros ficam localmente no seu navegador (localStorage).</div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>Registros salvos</strong>
+      <div style="display:flex;gap:8px">
+        <button id="export" class="btn secondary">Exportar CSV</button>
+        <button id="clearAll" class="btn secondary">Apagar todos</button>
+      </div>
+    </div>
+
+    <div class="list" id="records"></div>
+  </div>
+
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const STORAGE_KEY = 'memorial_permeab_v1';
+
+  const nameEl = $('name'), depthEl = $('depth'), rEl = $('r'), hEl = $('h'), REl = $('R'),
+        dhEl = $('dh'), dtEl = $('dt'), dateEl = $('date'), resultEl = $('result'),
+        calcSave = $('calcSave'), calcOnly = $('calcOnly'), clearForm = $('clearForm'),
+        recordsEl = $('records'), exportBtn = $('export'), clearAll = $('clearAll');
+
+  function load(){ try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch(e){ return []; } }
+  function save(list){ localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); render(); }
+
+  function computeRfromh(h_cm){ return 0.732 * Number(h_cm); }
+  function computeK(r_cm, dh_cm, R_cm, dt_s){
+    const r = Number(r_cm), dh = Number(dh_cm), R = Number(R_cm), dt = Number(dt_s);
+    if(!(r>0 && dh>0 && R>0 && dt>0)) return NaN;
+    return (r*r * dh) / (R*R * dt);
+  }
+
+  function render(){
+    const arr = load();
+    recordsEl.innerHTML = '';
+    if(arr.length === 0){ recordsEl.innerHTML = '<div class="small" style="padding:12px;color:#64748b">Nenhum registro salvo.</div>'; return; }
+    arr.slice().reverse().forEach((rec, idx) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.innerHTML = `
+        <div>
+          <div style="font-weight:700">${escapeHtml(rec.name)}</div>
+          <div class="small">Profundidade: ${rec.depth ?? ''} m • r=${rec.r} cm • h=${rec.h} cm • R=${rec.R} cm</div>
+          <div class="small">Δh=${rec.dh} cm • Δt=${rec.dt} s • K=${rec.K} cm/s</div>
+          <div class="small">Data: ${new Date(rec.date).toLocaleString()}</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+          <button class="btn secondary" data-action="edit">Editar</button>
+          <button class="btn secondary" data-action="del">Apagar</button>
+        </div>`;
+      recordsEl.appendChild(row);
+
+      row.querySelector('[data-action="del"]').addEventListener('click', () => {
+        if(!confirm('Apagar este registro?')) return;
+        const all = load(); const realIndex = all.length - 1 - idx;
+        all.splice(realIndex,1); save(all);
+      });
+      row.querySelector('[data-action="edit"]').addEventListener('click', () => {
+        const all = load(); const realIndex = all.length - 1 - idx; const r = all[realIndex];
+        nameEl.value = r.name || ''; depthEl.value = r.depth ?? ''; rEl.value = r.r ?? ''; 
+        hEl.value = r.h ?? ''; REl.value = r.R ?? ''; dhEl.value = r.dh ?? ''; dtEl.value = r.dt ?? '';
+        dateEl.value = new Date(r.date).toISOString().slice(0,16); window.scrollTo({top:0,behavior:'smooth'});
+      });
+    });
+  }
+
+  function escapeHtml(s){ return String(s||'').replace(/[&<>"]/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+  calcOnly.addEventListener('click', () => {
+    const r = Number(rEl.value), dh = Number(dhEl.value), dt = Number(dtEl.value);
+    let R = Number(REl.value); const h = Number(hEl.value);
+    if(!R && h) R = computeRfromh(h);
+    if(!(r>0 && dh>0 && R>0 && dt>0)){ resultEl.innerHTML = '<div class="small" style="color:#b91c1c">Preencha r, Δh, Δt e h (ou R) corretamente.</div>'; return; }
+    const K = computeK(r,dh,R,dt);
+    resultEl.innerHTML = `<div class="small">Resultado (não salvo): <strong>${K.toExponential(6)} cm/s</strong></div>`;
+  });
+
+  calcSave.addEventListener('click', () => {
+    const name = (nameEl.value||'').trim(); const depth = depthEl.value? Number(depthEl.value) : null;
+    const r = Number(rEl.value), dh = Number(dhEl.value), dt = Number(dtEl.value);
+    let R = Number(REl.value); const h = Number(hEl.value);
+    if(!R && h) R = computeRfromh(h);
+    if(name.length===0){ alert('Informe o nome do ponto.'); return; }
+    if(!(r>0 && dh>0 && R>0 && dt>0)){ alert('Preencha r, Δh, Δt e h (ou R).'); return; }
+
+    const K = computeK(r,dh,R,dt);
+    const date = dateEl.value ? new Date(dateEl.value).toISOString() : new Date().toISOString();
+    const rec = { name, depth, r, h, R, dh, dt, K: Number(K.toExponential(6)), date };
+    const arr = load(); arr.push(rec); save(arr);
+    resultEl.innerHTML = `<div class="small" style="color:green">Calculado e salvo: <strong>${K.toExponential(6)} cm/s</strong></div>`;
+  });
+
+  clearForm.addEventListener('click', () => { nameEl.value=''; depthEl.value=''; rEl.value=''; hEl.value=''; REl.value=''; dhEl.value=''; dtEl.value=''; dateEl.value=''; });
+
+  exportBtn.addEventListener('click', () => {
+    const arr = load(); if(arr.length===0){ alert('Nenhum registro para exportar.'); return; }
+    const headers = ['nome','profundidade_m','r_cm','h_cm','R_cm','dh_cm','dt_s','K_cm_per_s','date_iso'];
+    const lines = [headers.join(',')];
+    arr.forEach(r => { lines.push([`"${String(r.name).replace(/"/g,'""')}"`,r.depth??'',r.r,r.h,r.R,r.dh,r.dt,r.K,r.date].join(',')); });
+    const csv = lines.join('\\n'); const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download='registros_permeabilidade.csv';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+  clearAll.addEventListener('click', () => { if(confirm('Apagar todos os registros salvos?')){ localStorage.removeItem(STORAGE_KEY); render(); } });
+  render();
+})();
+</script>
+</body>
+</html>
